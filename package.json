@@ -1,0 +1,1 @@
+{"name":"taf-terminal","private":true,"version":"0.1.0","type":"module","exports":"./terminal.js","engines":{"node":">=24"},"scripts":{"start":"node main.js","test":"node --test test.mjs"},"dependencies":{"@xterm/headless":"^6.0.0","ssh2":"^1.17.0"}}

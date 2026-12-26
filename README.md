@@ -1,0 +1,43 @@
+# TAF-Terminal
+
+A standalone SSH and Telnet client with a BBS directory. Runs under the vendored MIT-licensed TAF runtime on Node 24 or 26. Uses ssh2 and an isolated xterm headless grid per board. The outer terminal receives TAF cells, never raw remote output.
+
+~~~sh
+git clone https://github.com/lowtolerance/TAF-Terminal.git
+cd TAF-Terminal
+npm ci
+npm start
+~~~
+
+Use a real interactive terminal, at least 40 columns by 10 rows. Press A to add a board. The directory starts empty. Enter the host without a scheme. For SSH enter the server's SHA256 host key fingerprint obtained from the operator through a trusted channel. Password authentication only. Unverified keys are rejected. Telnet is plaintext, including anything entered at a BBS login prompt. A confirmation is required for each new Telnet connection.
+
+The standalone directory is stored in ~/.taf-terminal/boards.json or in TAF_TERMINAL_HOME. Only the fields below are saved. Login credentials are prompted each time and never stored in the directory.
+
+~~~json
+[
+  {"name":"Development BBS","protocol":"telnet","host":"127.0.0.1","port":2323,"encoding":"cp437"}
+]
+~~~
+
+| Directory | Action |
+| --- | --- |
+| Arrows, Home/End, PgUp/PgDn, wheel | Select |
+| Enter or click selected row | Connect or resume |
+| / and Esc | Find and clear |
+| A, X | Add or remove |
+| D | Hang up selected session |
+| Q | Close all and exit |
+
+| Inside a session | Action |
+| --- | --- |
+| F9 | Park the session and return to the directory |
+| F10 | Disconnect |
+| F11 | Toggle fullscreen (hides local status) |
+| F12 or wheel | Scroll back up to 1000 lines |
+| Esc or End in history | Return to live output |
+| F1–F8, arrows, typing | Send to remote |
+| Mouse | Select directory and footer controls, forward SGR clicks when requested |
+
+Up to four live sessions. UTF-8 and CP437, basic Telnet option negotiation including TTYPE and NAWS, SSH PTY resize and color rendering. No key agent, file transfers, clipboard integration or remote graphics protocols. F9–F12 are reserved. Some terminals intercept function keys. Local Ctrl+C is sent to the remote session.
+
+Run npm test for the loopback SSH and Telnet rehearsals. They create temporary test identities in memory and contact no public servers.
