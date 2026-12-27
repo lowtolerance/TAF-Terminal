@@ -52,7 +52,9 @@ export async function terminal(ui){
     if(pointer)pointer.flush(revision);else ui.flush()
   }
   async function input(ms){
+    const {cols,rows}=ui
     const e=read?await read(ms):pointer?await pointer.read(ms):await ui.key(ms)
+    if(e?.action&&(cols!==ui.cols||rows!==ui.rows||e.revision!=null&&e.revision!==revision))return {name:'resize'}
     return e?.key??e
   }
   function bar(y,text,fg=0,bg=11){
@@ -133,8 +135,11 @@ export async function terminal(ui){
           flush();link.dirty=false
         }
         // Pace only the outer repaint. The remote profile and input stream stay independent.
-        const k=await input(Math.max(40,Math.ceil(1000/Math.max(3,ui.capabilities?.maxFPS ?? 25))))
+        const k=await input(Math.max(40,Math.ceil(1000/Math.max(1,ui.capabilities?.maxFPS ?? 25))))
         if(!k)continue
+        // Recheck after the asynchronous read. A suspended board must not
+        // receive the key or mouse report that woke this caller.
+        if(!allowed(active)){drop(active);notice='Access changed';continue}
         if(k.name==='resize'||k.name==='refresh'){link.dirty=true;continue}
         if(k.action==='press'&&!full&&k.row===h-1){
           if(!link.closed&&k.col>=20&&k.col<31){drop(active);continue}
