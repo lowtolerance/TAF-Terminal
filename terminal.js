@@ -41,7 +41,7 @@ function paint(b,vt,scroll){
 
 export async function terminal(ui){
   const {boards,save,read,allowed=()=>true}=ui.services
-  const pointer=read?null:ui.openPointer?.()
+  const pointer=read||ui.capabilities?.pointer===false?null:ui.openPointer?.()
   const links=new Map()
   let active,index=0,notice='',scroll=0,full=false,revision=0,filter=''
   let previous
@@ -132,7 +132,8 @@ export async function terminal(ui){
           if(!full)bar(h-1,link.closed?' '+link.state+' | F9 list':(' '+(scroll?'Back '+scroll:link.state).padEnd(10)+'F9 List  F10 Close  F11 Full | '+active.name),0,link.closed?12:11)
           flush();link.dirty=false
         }
-        const k=await input(40)
+        // Pace only the outer repaint. The remote profile and input stream stay independent.
+        const k=await input(Math.max(40,Math.ceil(1000/Math.max(3,ui.capabilities?.maxFPS ?? 25))))
         if(!k)continue
         if(k.name==='resize'||k.name==='refresh'){link.dirty=true;continue}
         if(k.action==='press'&&!full&&k.row===h-1){
