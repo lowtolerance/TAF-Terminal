@@ -23,7 +23,8 @@ The standalone directory is stored in ~/.taf-terminal/boards.json or in TAF_TERM
 | --- | --- |
 | Arrows, Home/End, PgUp/PgDn, wheel | Select |
 | Enter or click selected row | Connect or resume |
-| / and Esc | Find and clear |
+| 1–4 | Resume a session by slot number |
+| / and Esc | Find by board name, host or protocol and clear |
 | A, X | Add or remove |
 | D | Hang up selected session |
 | Q | Close all and exit |
@@ -37,6 +38,18 @@ The standalone directory is stored in ~/.taf-terminal/boards.json or in TAF_TERM
 | Esc or End in history | Return to live output |
 | F1–F8, arrows, typing | Send to remote |
 | Mouse | Select directory and footer controls, forward SGR clicks when requested |
+
+Press F9 to park a board. The directory shows its slot under `#` and adds
+`*` when output arrives in the background. Slot numbers stay put when you
+search or hang up another board. Press the digit in the directory to return
+to that board. A disconnected slot shows the last screen. Only Enter or
+clicking the selected row starts a fresh connection. Inside a live session,
+digits still go to the board.
+
+F12 keeps your place in that board’s scrollback as new output arrives,
+including while parked. Use arrows or PgUp/PgDn to move, then End or Esc
+to return to live input. If the board fills the history buffer, reading
+continues from the oldest remaining row.
 
 Up to four live sessions. UTF-8 and CP437, basic Telnet option negotiation including TTYPE and NAWS, SSH PTY resize and color rendering. No key agent, file transfers, clipboard integration or remote graphics protocols. F9–F12 are reserved. Some terminals intercept function keys. Local Ctrl+C is sent to the remote session.
 
