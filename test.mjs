@@ -28,10 +28,10 @@ test('fragmented Telnet options, window size escaping and binary IAC',()=>{
     [255,251,24],[255,250,24,0,65,78,83,73,255,240],[255,254,99]])
   assert.throws(()=>profile({host:'localhost',protocol:'ssh',name:'BBS'}))
 })
-async function harness(t,boards,mouse){
+async function harness(t,boards,mouse,allowed){
   const wire=new MemoryTransport({caps:mouse?makeCaps('modern',{mouse:'sgr'}):makeCaps('ansi'),capacity:2048})
   const s=new TerminalSession(wire)
-  const task=runApp(s,terminal,{boards})
+  const task=runApp(s,terminal,{boards,allowed})
   t.after(()=>{s.close()})
   const type=str=>wire.send(Buffer.from(str))
   const see=str=>until(()=>s.screen.ch.join('').includes(str))
@@ -111,5 +111,28 @@ test('SSH rejects key changes before auth, accepts pinned login, resizes and rou
   type('\x1b[Ahello\r')
   await until(()=>received.includes('\x1b[Ahello\r'))
   type('\x1b[21~q')
+  await task
+})
+
+test('access revoked during a pending key read closes the link before forwarding', {timeout:15000},async t=>{
+  let peer,received='',permitted=true
+  const server=net.createServer(socket=>{
+    peer=socket
+    socket.on('data',data=>received+=data.toString('latin1'))
+    socket.write('Revocation fixture')
+  })
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>{peer?.destroy();server.close()})
+  const board=profile({name:'Test',host:'127.0.0.1',port:server.address().port,protocol:'telnet'})
+  const {type,see,task}=await harness(t,[board],false,()=>permitted)
+  type('\ry\r')
+  await see('Revocation fixture')
+  permitted=false
+  type('!')
+  await see('Access changed')
+  await until(()=>peer.destroyed)
+  assert.equal(received.includes('!'),false)
+  type('q')
   await task
 })
