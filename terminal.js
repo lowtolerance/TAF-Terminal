@@ -118,9 +118,9 @@ export async function terminal(ui){
   async function dial(item){
     if(!item)return
     if(!allowed(item)){drop(item);notice='Access changed';return}
-    if(links.get(item)?.closed)drop(item)
-    if(!links.has(item)){
-      if(links.size>=4){notice='Close a session first (D)';return}
+    const previousLink=links.get(item)
+    if(!previousLink||previousLink.closed){
+      if(!previousLink&&links.size>=4){notice='Close a session first (D)';return}
       let login
       if(item.protocol==='ssh'){
         const username=await ask('SSH username')
@@ -129,9 +129,11 @@ export async function terminal(ui){
         if(password===null)return
         login={username,password}
       }else if((await ask('Telnet is unencrypted. Connect? Y/N'))?.toUpperCase()!=='Y')return
-      if(!allowed(item)){notice='Access changed';return}
+      if(!allowed(item)||links.get(item)!==previousLink){drop(item);notice='Access changed';return}
+      // Retain a disconnected screen until the caller confirms the new dial.
       const link=new Link(item,ui.cols,Math.max(1,ui.rows-1),login)
-      link.slot=[1,2,3,4].find(n=>!inSlot(n))
+      link.slot=previousLink?.slot??[1,2,3,4].find(n=>!inSlot(n))
+      previousLink?.dispose()
       links.set(item,link)
     }
     resume(item)

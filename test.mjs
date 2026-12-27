@@ -72,7 +72,7 @@ test('mouse dial, CP437, safe painting, two live boards, resume and hangup',{tim
 test('SSH rejects key changes before auth, accepts pinned login, resizes and routes keys',{timeout:20000},async t=>{
   const pem=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({format:'pem',type:'pkcs1'})
   const pin=fingerprint(ssh.utils.parseKey(pem).getPublicSSH())
-  let attempts=0,received='',cols
+  let attempts=0,received='',cols,shell
   const server=new ssh.Server({hostKeys:[pem]},client=>{
     client.on('error',()=>{})
     client.on('authentication',ctx=>{
@@ -86,7 +86,7 @@ test('SSH rejects key changes before auth, accepts pinned login, resizes and rou
       session.on('pty',(ok,no,info)=>{cols=info.cols;ok()})
       session.on('window-change',(ok,no,info)=>{cols=info.cols;ok?.()})
       session.on('shell',ok=>{
-        const shell=ok()
+        shell=ok()
         shell.on('data',b=>received+=b)
         shell.write('Welcome to the station')
       })
@@ -101,7 +101,7 @@ test('SSH rejects key changes before auth, accepts pinned login, resizes and rou
   assert.match(bad.state,/mismatch/)
   assert.equal(attempts,0)
   bad.dispose()
-  const {wire,type,see,task}=await harness(t,[good],false)
+  const {wire,type,see,task,s}=await harness(t,[good],false)
   type('\rguest\rfixture\r')
   await see('Welcome to the station')
   assert.ok(!Buffer.concat(wire.take()).includes('fixture'))
@@ -110,6 +110,16 @@ test('SSH rejects key changes before auth, accepts pinned login, resizes and rou
   await until(()=>cols===100)
   type('\x1b[Ahello\r')
   await until(()=>received.includes('\x1b[Ahello\r'))
+  shell.end()
+  await see('Disconnected')
+  type('\x1b[20~\rguest\r')
+  await see('SSH password')
+  type('\x1b')
+  await until(()=>!s.screen.ch.join('').includes('SSH password'))
+  await see('1  SSH')
+  type('1')
+  await see('Welcome to the station')
+  assert.equal(attempts,1)
   type('\x1b[21~q')
   await task
 })
@@ -210,7 +220,14 @@ test('numbered slots survive closing another link and never redial a closed boar
   type('\x1b[20~\r')
   await see('Telnet is unencrypted')
   assert.equal(peers.length,2)
-  type('n\rq')
+  type('n\r2')
+  await see('Connection 2')
+  assert.equal(peers.length,2)
+  type('\x1b[20~\ry\r')
+  await see('Connection 3')
+  type('\x1b[20~')
+  await see('2  TELNET')
+  type('q')
   await task
 })
 
