@@ -72,7 +72,7 @@ test('mouse dial, CP437, safe painting, two live boards, resume and hangup',{tim
 test('SSH rejects key changes before auth, accepts pinned login, resizes and routes keys',{timeout:20000},async t=>{
   const pem=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({format:'pem',type:'pkcs1'})
   const pin=fingerprint(ssh.utils.parseKey(pem).getPublicSSH())
-  let attempts=0,received='',cols
+  let attempts=0,received='',cols,shell
   const server=new ssh.Server({hostKeys:[pem]},client=>{
     client.on('error',()=>{})
     client.on('authentication',ctx=>{
@@ -86,7 +86,7 @@ test('SSH rejects key changes before auth, accepts pinned login, resizes and rou
       session.on('pty',(ok,no,info)=>{cols=info.cols;ok()})
       session.on('window-change',(ok,no,info)=>{cols=info.cols;ok?.()})
       session.on('shell',ok=>{
-        const shell=ok()
+        shell=ok()
         shell.on('data',b=>received+=b)
         shell.write('Welcome to the station')
       })
@@ -101,7 +101,7 @@ test('SSH rejects key changes before auth, accepts pinned login, resizes and rou
   assert.match(bad.state,/mismatch/)
   assert.equal(attempts,0)
   bad.dispose()
-  const {wire,type,see,task}=await harness(t,[good],false)
+  const {wire,type,see,task,s}=await harness(t,[good],false)
   type('\rguest\rfixture\r')
   await see('Welcome to the station')
   assert.ok(!Buffer.concat(wire.take()).includes('fixture'))
@@ -110,6 +110,16 @@ test('SSH rejects key changes before auth, accepts pinned login, resizes and rou
   await until(()=>cols===100)
   type('\x1b[Ahello\r')
   await until(()=>received.includes('\x1b[Ahello\r'))
+  shell.end()
+  await see('Disconnected')
+  type('\x1b[20~\rguest\r')
+  await see('SSH password')
+  type('\x1b')
+  await until(()=>!s.screen.ch.join('').includes('SSH password'))
+  await see('1  SSH')
+  type('1')
+  await see('Welcome to the station')
+  assert.equal(attempts,1)
   type('\x1b[21~q')
   await task
 })
@@ -133,6 +143,111 @@ test('access revoked during a pending key read closes the link before forwarding
   await see('Access changed')
   await until(()=>peer.destroyed)
   assert.equal(received.includes('!'),false)
+  type('q')
+  await task
+})
+
+async function boardsFixture(t){
+  const peers=[]
+  const server=net.createServer(sock=>{
+    const peer={sock,received:''}
+    peers.push(peer)
+    sock.on('data',chunk=>peer.received+=chunk.toString('latin1'))
+    sock.write('Connection '+peers.length+'\r\n')
+  })
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>{for(const p of peers)p.sock.destroy();server.close()})
+  const boards=['First','Second'].map(name=>profile({name,host:'127.0.0.1',port:server.address().port,protocol:'telnet'}))
+  return {peers,boards}
+}
+
+test('CP437 history stays on the same row across parking, new output and resizing',{timeout:15000},async t=>{
+  const {peers,boards}=await boardsFixture(t)
+  const {s,type,see,task,wire}=await harness(t,boards,false)
+  type('\ry\r')
+  await see('Connection 1')
+  const peer=peers[0]
+  peer.sock.write(Array.from({length:90},(_,i)=>'Log entry '+i+'\r\n').join(''))
+  await see('Log entry 89')
+  type('\x1b[24~')
+  await see('Back 23')
+  const top=()=>s.screen.ch.slice(0,s.cols).join('').trim()
+  const first=top()
+  assert.match(first,/^Log entry [0-9]+$/)
+  type('z\x1b[20~')
+  await see('1-4 Resume')
+  peer.sock.write('New output while parked\r\n')
+  await see('1* TELNET')
+  wire.resize(40,10)
+  await see('1* TELNET')
+  type('1')
+  await see('F9 List')
+  assert.equal(top(),first)
+  type('b\x1b[F')
+  await see('New output while parked')
+  type('1')
+  await until(()=>peer.received==='1')
+  type('\x1b[20~')
+  await see('1  TELNET')
+  type('q')
+  await task
+})
+
+test('numbered slots survive closing another link and never redial a closed board',{timeout:15000},async t=>{
+  const {peers,boards}=await boardsFixture(t)
+  const {type,see,task}=await harness(t,boards,true)
+  type('\ry\r')
+  await see('Connection 1')
+  type('\x1b[20~\x1b[B\ry\r')
+  await see('Connection 2')
+  // Last cell of List must park the session even next to Close.
+  type('\x1b[<0;21;25M')
+  await see('2  TELNET')
+  type('1')
+  await see('Connection 1')
+  type('\x1b[21~1')
+  await see('No session in that slot')
+  await until(()=>peers[0].sock.destroyed)
+  type('/127.0.0.1\r')
+  await see('Search: 127.0.0.1')
+  type('2')
+  await see('Connection 2')
+  peers[1].sock.end()
+  await see('Disconnected')
+  type('\x1b[20~2')
+  await see('Connection 2')
+  type('\x1b[20~\r')
+  await see('Telnet is unencrypted')
+  assert.equal(peers.length,2)
+  type('n\r2')
+  await see('Connection 2')
+  assert.equal(peers.length,2)
+  type('\x1b[20~\ry\r')
+  await see('Connection 3')
+  type('\x1b[20~')
+  await see('2  TELNET')
+  type('q')
+  await task
+})
+
+test('an idle directory prompt releases a revoked parked connection',{timeout:15000},async t=>{
+  const {peers,boards}=await boardsFixture(t)
+  let allowed=true
+  const {type,see,task}=await harness(t,boards,false,()=>allowed)
+  type('\ry\r')
+  await see('Connection 1')
+  type('\x1b[20~/')
+  await see('Find >')
+  allowed=false
+  await until(()=>peers[0].sock.destroyed)
+  type('\r')
+  await see('Access changed')
+  type('1')
+  await see('No session in that slot')
+  type('\r')
+  await see('Access changed')
+  assert.equal(peers.length,1)
   type('q')
   await task
 })

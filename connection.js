@@ -73,6 +73,8 @@ export class Telnet{
 export class Link{
   state='Connecting'
   dirty=true
+  parked=false
+  activity=false
   constructor(board,cols,rows,login={}){
     this.board=profile(board)
     const {host,port,protocol,pin,encoding}=this.board
@@ -82,7 +84,10 @@ export class Link{
       if(params.includes(1006))this.sgr=final==='h'
       return false
     })
-    this.vt.onWriteParsed(()=>{this.dirty=true})
+    this.vt.onWriteParsed(()=>{
+      this.dirty=true
+      if(this.parked)this.activity=true
+    })
     this.vt.onData(data=>{
       if(/^\x1b\[[?0-9;]+R$/.test(data))this.send(data)
     })
@@ -142,6 +147,20 @@ export class Link{
     const b=this.board.encoding==='cp437'?encodeCP437(text):Buffer.from(text)
     this.write(this.telnet?escapeIAC(b):b)
   }
+  // Keep the top visible line attached to this board's normal buffer.
+  // xterm moves the marker on reflow and retires it on history eviction.
+  get scroll(){
+    const a=this.vt.buffer.active
+    if(!this.anchor||a.type!=='normal')return 0
+    return Math.max(0,a.baseY-Math.max(0,this.anchor.line))
+  }
+  moveHistory(delta){
+    const a=this.vt.buffer.active
+    const back=Math.min(a.baseY,Math.max(0,this.scroll+delta))
+    this.anchor?.dispose()
+    this.anchor=back?this.vt.registerMarker(-a.cursorY-back):undefined
+    this.dirty=true
+  }
   resize(cols,rows){
     if(this.closed||this.vt.cols===cols&&this.vt.rows===rows)return
     this.vt.resize(cols,rows)
@@ -159,5 +178,5 @@ export class Link{
     this.client?.end()
     this.client?.destroy()
   }
-  dispose(){this.close();this.vt.dispose()}
+  dispose(){this.close();this.anchor?.dispose();this.vt.dispose()}
 }

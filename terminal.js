@@ -43,10 +43,10 @@ export async function terminal(ui){
   const {boards,save,read,allowed=()=>true}=ui.services
   const pointer=read||ui.capabilities?.pointer===false?null:ui.openPointer?.()
   const links=new Map()
-  let active,index=0,notice='',scroll=0,full=false,revision=0,filter=''
+  let active,index=0,notice='',full=false,revision=0,filter=''
   let previous
   const flush=(context=active||'list')=>{
-    const layout=[context,ui.cols,ui.rows,full,filter,index]
+    const layout=[context,ui.cols,ui.rows,full,filter,index,!!links.get(active)?.anchor,!!links.get(active)?.closed]
     if(!previous||layout.some((v,i)=>v!==previous[i]))revision++
     previous=layout
     if(pointer)pointer.flush(revision);else ui.flush()
@@ -65,7 +65,8 @@ export async function terminal(ui){
     for(;;){
       bar(ui.rows-1,(label+' > '+(secret?'*'.repeat(value.length):value)+'_').slice(-ui.cols))
       flush(label)
-      const k=await input()
+      const k=await input(links.size?500:undefined)
+      checkLinks()
       if(k?.name==='escape')return null
       if(k?.name==='enter')return secret?value:value.trim()
       if(k?.name==='backspace')value=value.slice(0,-1)
@@ -94,11 +95,32 @@ export async function terminal(ui){
     links.delete(item)
     if(active===item)active=null
   }
+  function checkLinks(){
+    for(const item of links.keys())if(!allowed(item)){drop(item);notice='Access changed'}
+  }
+  function inSlot(slot){
+    for(const [item,link] of links)if(link.slot===slot)return item
+  }
+  function park(){
+    links.get(active).parked=true
+    active=null
+    full=false
+  }
+  function resume(item){
+    const link=links.get(item)
+    if(!link){notice='No session in that slot';return}
+    if(!allowed(item)){drop(item);notice='Access changed';return}
+    active=item
+    link.parked=link.activity=false
+    link.dirty=true
+    full=false
+  }
   async function dial(item){
     if(!item)return
-    if(links.get(item)?.closed)drop(item)
-    if(!links.has(item)){
-      if(links.size>=4){notice='Close a session first (D)';return}
+    if(!allowed(item)){drop(item);notice='Access changed';return}
+    const previousLink=links.get(item)
+    if(!previousLink||previousLink.closed){
+      if(!previousLink&&links.size>=4){notice='Close a session first (D)';return}
       let login
       if(item.protocol==='ssh'){
         const username=await ask('SSH username')
@@ -107,19 +129,23 @@ export async function terminal(ui){
         if(password===null)return
         login={username,password}
       }else if((await ask('Telnet is unencrypted. Connect? Y/N'))?.toUpperCase()!=='Y')return
-      if(!allowed(item))throw Error('Access changed')
-      links.set(item,new Link(item,ui.cols,Math.max(1,ui.rows-1),login))
+      if(!allowed(item)||links.get(item)!==previousLink){drop(item);notice='Access changed';return}
+      // Retain a disconnected screen until the caller confirms the new dial.
+      const link=new Link(item,ui.cols,Math.max(1,ui.rows-1),login)
+      link.slot=previousLink?.slot??[1,2,3,4].find(n=>!inSlot(n))
+      previousLink?.dispose()
+      links.set(item,link)
     }
-    active=item;scroll=0;full=false;links.get(item).dirty=true
+    resume(item)
   }
   try{
     while(true){
       const {screen:b,cols:w,rows:h}=ui
-      for(const item of links.keys())if(!allowed(item)){drop(item);notice='Access changed'}
+      checkLinks()
       if(w<40||h<10){
         if(active)links.get(active).dirty=true
         b.clear();bar(0,'Resize to 40x10 or Q');flush()
-        const k=await input()
+        const k=await input(links.size?500:undefined)
         if(k?.ch?.toLowerCase()==='q'||k?.name==='f10')return
         continue
       }
@@ -127,11 +153,13 @@ export async function terminal(ui){
         const link=links.get(active),v=link.vt
         if(link.closed)full=false
         link.resize(w,full?h:h-1)
+        const scroll=link.scroll
+        const status=' '+link.slot+' '+(link.anchor?'Back '+scroll:link.state).padEnd(10)
+        const list='F9 List ',close='F10 Close ',expand='F11 Full'
         if(link.dirty){
           b.clear();b.hideCursor()
-          scroll=Math.min(scroll,v.buffer.active.baseY)
           paint(b,v,scroll)
-          if(!full)bar(h-1,link.closed?' '+link.state+' | F9 list':(' '+(scroll?'Back '+scroll:link.state).padEnd(10)+'F9 List  F10 Close  F11 Full | '+active.name),0,link.closed?12:11)
+          if(!full)bar(h-1,link.closed?' '+link.state+' | F9 List':status+list+close+expand+' | '+active.name,0,link.closed?12:11)
           flush();link.dirty=false
         }
         // Pace only the outer repaint. The remote profile and input stream stay independent.
@@ -142,37 +170,44 @@ export async function terminal(ui){
         if(!allowed(active)){drop(active);notice='Access changed';continue}
         if(k.name==='resize'||k.name==='refresh'){link.dirty=true;continue}
         if(k.action==='press'&&!full&&k.row===h-1){
-          if(!link.closed&&k.col>=20&&k.col<31){drop(active);continue}
-          if(!link.closed&&k.col>=31&&k.col<40){full=true;link.dirty=true;continue}
-          active=null;continue
+          if(k.button!==0)continue
+          const x=k.col-status.length-list.length
+          if(link.closed||x<0)park()
+          else if(x<close.length)drop(active)
+          else if(x<close.length+expand.length){full=true;link.dirty=true}
+          continue
         }
-        if(k.name==='f9'){
-          active=null;continue
-        }
+        if(k.name==='f9'){park();continue}
         if(k.name==='f10'){drop(active);continue}
         if(k.name==='f11'){full=!full;link.dirty=true;continue}
-        if(k.action==='wheel'||k.name==='f12'||scroll&&['up','down','pageup','pagedown','end','escape'].includes(k.name)){
+        if(k.action==='wheel'||k.name==='f12'||link.anchor&&['up','down','pageup','pagedown','end','escape'].includes(k.name)){
           const delta=k.action?-3*k.deltaRows:({f12:h-2,up:1,down:-1,pageup:h-2,pagedown:2-h,end:-Infinity,escape:-Infinity})[k.name]
-          scroll=Math.max(0,Math.min(v.buffer.active.baseY,scroll+delta))
-          link.dirty=true;continue
+          link.moveHistory(delta)
+          continue
         }
-        if(scroll||link.closed)continue
+        if(link.anchor||link.closed)continue
         if(k.action){
           if(link.sgr&&v.modes.mouseTrackingMode!=='none'&&k.row<v.rows&&['press','release'].includes(k.action))
             link.send('\x1b[<'+k.button+';'+(k.col+1)+';'+(k.row+1)+(k.action==='press'?'M':'m'))
         }else link.send(encode(k,v.modes.applicationCursorKeysMode))
         continue
       }
-      const list=boards.filter(p=>p.name.toLowerCase().includes(filter.toLowerCase()))
+      const query=filter.toLowerCase()
+      const list=boards.filter(p=>[p.name,p.host,p.protocol].some(value=>value.toLowerCase().includes(query)))
       index=Math.max(0,Math.min(index,list.length-1))
       const height=h-6,top=Math.max(0,index-height+1),item=list[index]
       b.clear();b.hideCursor()
-      bar(0,' TAF / TERMINAL     BBS DIRECTORY     '+links.size+'/4 sessions')
-      bar(1,' '+(filter?'Search: '+filter:'Select a board to connect or resume'),15,4)
-      b.put(1,2,'  LINK     BOARD                   STATUS',{fg:11})
+      bar(0,' TAF / TERMINAL   BBS DIRECTORY   '+links.size+'/4')
+      bar(1,' '+(filter?'Search: '+filter:links.size?'1-4 Resume    * New output    / Find':'Select a board to connect or resume'),15,4)
+      const statusWidth=Math.min(26,Math.floor(w/3))
+      const nameWidth=Math.min(49,w-12-statusWidth)
+      bar(2,'  #  LINK   '+'BOARD'.padEnd(nameWidth)+'STATUS',11,0)
       list.slice(top,top+height).forEach((p,i)=>{
-        const on=i+top===index
-        bar(i+3,' '+(on?'> ':'  ')+p.protocol.toUpperCase().padEnd(9)+p.name.slice(0,22).padEnd(24)+(links.get(p)?.state||p.encoding),on?0:15,on?14:0)
+        const on=i+top===index,link=links.get(p)
+        const slot=link?link.slot+(link.activity?'*':' '):'  '
+        const state=link?(link.anchor&&!link.closed?'Back '+link.scroll:link.state):p.encoding
+        bar(i+3,(on?'> ':'  ')+slot+' '+p.protocol.toUpperCase().padEnd(7)+
+          p.name.slice(0,nameWidth-1).padEnd(nameWidth)+state,on?0:link?.activity?11:15,on?14:0)
       })
       if(!list.length)b.put(1,4,filter?'No match. Press Esc to clear.':save?'A  Add your first BBS':'No approved boards configured',{fg:14})
       bar(h-3,' '+(item?item.host+':'+item.port+'  /  '+item.encoding:''),11,0)
@@ -200,6 +235,13 @@ export async function terminal(ui){
       const move={down:1,up:-1,pageup:-height,pagedown:height,home:-Infinity,end:Infinity}[c]
       if(move)index+=move
       try{
+        if(/^[1-4]$/.test(c)){
+          // A slot can only select an existing session. Nothing here dials
+          // a board, repeats credentials, or bypasses Telnet confirmation.
+          const target=inSlot(Number(c))
+          resume(target)
+          if(active){filter='';index=boards.indexOf(active)}
+        }
         if(c==='/'){filter=await ask('Find',filter)??filter;index=0}
         if(c==='a'&&save)await add()
         if(c==='enter')await dial(item)
