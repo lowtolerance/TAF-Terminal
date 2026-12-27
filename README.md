@@ -41,3 +41,14 @@ The standalone directory is stored in ~/.taf-terminal/boards.json or in TAF_TERM
 Up to four live sessions. UTF-8 and CP437, basic Telnet option negotiation including TTYPE and NAWS, SSH PTY resize and color rendering. No key agent, file transfers, clipboard integration or remote graphics protocols. F9–F12 are reserved. Some terminals intercept function keys. Local Ctrl+C is sent to the remote session.
 
 Run npm test for the loopback SSH and Telnet rehearsals. They create temporary test identities in memory and contact no public servers.
+
+
+## TAF 1.6 client support
+
+Use `npm start -- --detect` at an interactive terminal to negotiate capabilities once.
+Startup stays passive by default. Choose `--ansi` instead for keyboard-only CP437
+or add `--keyboard-only` to disable pointer input. Add `--client-report` for a
+redacted JSON report on stderr after exit. Use a literal `--` before filenames
+matching options. Audio, file access and network permissions remain independent.
+The vendored runtime source is pinned in `vendor/TAF-REVISION`. Embedded hosts
+own their connection and should supply the scoped TAF app view directly.
