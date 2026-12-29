@@ -1,3 +1,4 @@
+import {styleBars} from './chrome.js'
 import {Link,profile} from './connection.js'
 import {truncate} from './vendor/src/term/width.js'
 
@@ -215,6 +216,7 @@ export async function terminal(ui){
       const buttons=save?['Dial','Find','Add','Remove','Hang up','Quit']:['Dial','Find','Hang up','Quit']
       const step=Math.floor(w/buttons.length)
       buttons.forEach((s,i)=>b.put(i*step,h-1,s.slice(0,step).padEnd(step),{fg:0,bg:i%2?7:11}))
+      styleBars(ui, [0,1,h-1])
       flush()
       const k=await input(links.size?500:undefined)
       if(!k)continue
