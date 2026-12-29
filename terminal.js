@@ -144,7 +144,7 @@ export async function terminal(ui){
       checkLinks()
       if(w<40||h<10){
         if(active)links.get(active).dirty=true
-        b.clear();bar(0,'Resize to 40x10 or Q');flush()
+        b.clear();bar(0,'Q exit / 40x10');flush()
         const k=await input(links.size?500:undefined)
         if(k?.ch?.toLowerCase()==='q'||k?.name==='f10')return
         continue
@@ -199,7 +199,7 @@ export async function terminal(ui){
       b.clear();b.hideCursor()
       bar(0,' TAF / TERMINAL   BBS DIRECTORY   '+links.size+'/4')
       bar(1,' '+(filter?'Search: '+filter:links.size?'1-4 Resume    * New output    / Find':'Select a board to connect or resume'),15,4)
-      const statusWidth=Math.min(26,Math.floor(w/3))
+      const statusWidth=Math.min(26,Math.floor(w/(w<60?4:3)))
       const nameWidth=Math.min(49,w-12-statusWidth)
       bar(2,'  #  LINK   '+'BOARD'.padEnd(nameWidth)+'STATUS',11,0)
       list.slice(top,top+height).forEach((p,i)=>{
