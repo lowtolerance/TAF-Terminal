@@ -1,4 +1,5 @@
 import './check-host.mjs'
+import './check-rbi.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import net from 'node:net'
